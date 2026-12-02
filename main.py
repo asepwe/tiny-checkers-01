@@ -13,6 +13,34 @@ for s in range(32):
             r2, f2 = r+2*dr, f+2*df
             if 0 <= r2 < 8 and 0 <= f2 < 8:
                 JUMP[s*4+d] = r2*4 + (f2 >> 1)
+BIT2SQ = {1 << i: i for i in range(32)}
+JK = []
+JM = [[], []]
+SK = []
+SM = [[], []]
+NBM = [0]*32
+FBM = [[0]*32, [0]*32]
+for s in range(32):
+    jk, sk = [], []
+    jm = [[], []]
+    sm = [[], []]
+    for d in range(4):
+        to = STEP[s*4+d]
+        if to < 0: continue
+        tb = 1 << to
+        NBM[s] |= tb
+        sk.append((tb, to))
+        side = 0 if d < 2 else 1
+        FBM[side][s] |= tb
+        cr = 1024 if (to >= 28 if side == 0 else to < 4) else 0
+        sm[side].append((tb, s | to << 5 | cr))
+        land = JUMP[s*4+d]
+        if land >= 0:
+            jk.append((tb, 1 << land, land))
+            jm[side].append((tb, 1 << land, land))
+    JK.append(tuple(jk)); SK.append(tuple(sk))
+    JM[0].append(tuple(jm[0])); JM[1].append(tuple(jm[1]))
+    SM[0].append(tuple(sm[0])); SM[1].append(tuple(sm[1]))
 CROWN = (0xF0000000, 0xF)
 MPST = [0]*32
 KPST = [0]*32
@@ -32,19 +60,16 @@ for s in range(32):
         if rt > r and abs(ft-f) <= rt-r: AHEAD[0][s] |= 1 << t
         if rt < r and abs(ft-f) <= r-rt: AHEAD[1][s] |= 1 << t
 
-def jumps(start, sq, king, d0, occ, them, taken, crown, out):
+def jumps(start, sq, table, occ, them, taken, crown, out, man):
     any_j = False
-    for d in range(d0, d0+2) if not king else range(4):
-        land = JUMP[sq*4+d]
-        if land < 0 or occ >> land & 1: continue
-        mid = STEP[sq*4+d]
-        if not them >> mid & 1: continue
+    for mb, lb, ls in table[sq]:
+        if occ & lb or not them & mb: continue
         any_j = True
-        t = taken | 1 << mid
-        if not king and crown >> land & 1:
-            out.append((start | land << 5 | 1024, t))
+        t = taken | mb
+        if man and crown & lb:
+            out.append((start | ls << 5 | 1024, t))
         else:
-            jumps(start, land, king, d0, occ & ~(1 << mid), them & ~(1 << mid), t, crown, out)
+            jumps(start, ls, table, occ & ~mb, them & ~mb, t, crown, out, man)
     if not any_j and taken:
         out.append((start | sq << 5, taken))
 
@@ -52,27 +77,24 @@ def gen(b, w, k, side):
     us, them = (b, w) if side == 0 else (w, b)
     occ = us | them
     crown = CROWN[side]
-    d0 = 0 if side == 0 else 2
     out = []
     m = us
     while m:
         lsb = m & -m; m ^= lsb
-        s = lsb.bit_length() - 1
-        jumps(s, s, k >> s & 1, d0, occ & ~lsb, them, 0, crown, out)
-    if out:
-        seen = set(); res = []
-        for mv in out:
-            if mv not in seen: seen.add(mv); res.append(mv)
-        return res
+        s = BIT2SQ[lsb]
+        if k & lsb: jumps(s, s, JK, occ & ~lsb, them, 0, crown, out, False)
+        else: jumps(s, s, JM[side], occ & ~lsb, them, 0, crown, out, True)
+    if out: return out
     m = us
     while m:
         lsb = m & -m; m ^= lsb
-        s = lsb.bit_length() - 1
-        king = k >> s & 1
-        for d in range(4) if king else range(d0, d0+2):
-            to = STEP[s*4+d]
-            if to >= 0 and not occ >> to & 1:
-                out.append((s | to << 5 | (1024 if not king and crown >> to & 1 else 0), 0))
+        s = BIT2SQ[lsb]
+        if k & lsb:
+            for tb, to in SK[s]:
+                if not occ & tb: out.append((s | to << 5, 0))
+        else:
+            for tb, pm in SM[side][s]:
+                if not occ & tb: out.append((pm, 0))
     return out
 
 def apply(b, w, k, side, mv, caps):
@@ -94,36 +116,25 @@ def ev(b, w, k, side):
     amp = mat*(24-pieces)
     score += amp//64 if amp >= 0 else -((-amp)//64)
     occ = b | w
+    free = ~occ
     m = bm
     while m:
-        lsb = m & -m; m ^= lsb; s = lsb.bit_length()-1
-        score += MPST[s]
+        lsb = m & -m; m ^= lsb; s = BIT2SQ[lsb]
+        score += MPST[s] + (FBM[0][s] & free).bit_count()
         if not AHEAD[0][s] & w: score += RUN[s//4] >> (1 if wk else 0)
-        for d in (0, 1):
-            to = STEP[s*4+d]
-            if to >= 0 and not occ >> to & 1: score += 1
     m = wm
     while m:
-        lsb = m & -m; m ^= lsb; s = lsb.bit_length()-1
-        score -= MPST[31-s]
+        lsb = m & -m; m ^= lsb; s = BIT2SQ[lsb]
+        score -= MPST[31-s] + (FBM[1][s] & free).bit_count()
         if not AHEAD[1][s] & b: score -= RUN[7-s//4] >> (1 if bk else 0)
-        for d in (2, 3):
-            to = STEP[s*4+d]
-            if to >= 0 and not occ >> to & 1: score -= 1
     m = bk
     while m:
-        lsb = m & -m; m ^= lsb; s = lsb.bit_length()-1
-        score += KPST[s]
-        for d in range(4):
-            to = STEP[s*4+d]
-            if to >= 0 and not occ >> to & 1: score += 2
+        lsb = m & -m; m ^= lsb; s = BIT2SQ[lsb]
+        score += KPST[s] + 2*(NBM[s] & free).bit_count()
     m = wk
     while m:
-        lsb = m & -m; m ^= lsb; s = lsb.bit_length()-1
-        score -= KPST[31-s]
-        for d in range(4):
-            to = STEP[s*4+d]
-            if to >= 0 and not occ >> to & 1: score -= 2
+        lsb = m & -m; m ^= lsb; s = BIT2SQ[lsb]
+        score -= KPST[31-s] + 2*(NBM[s] & free).bit_count()
     return score if side == 0 else -score
 
 TT = {}
@@ -138,11 +149,7 @@ def order(moves, k, side, ply, ttmv):
         p, caps = mv
         if mv == ttmv: return 1 << 30
         if caps:
-            v = 0; c = caps
-            while c:
-                lsb = c & -c; c ^= lsb
-                v += 300 if k & lsb else 100
-            return (1 << 28) + v + (64 if p & 1024 else 0)
+            return (1 << 28) + 100*caps.bit_count() + 200*(caps & k).bit_count() + (64 if p & 1024 else 0)
         if p & 1024: return 1 << 26
         if mv == KIL[ply][0]: return (1 << 24) + 1
         if mv == KIL[ply][1]: return 1 << 24
@@ -175,7 +182,12 @@ def neg(b, w, k, side, quiet, gply, depth, alpha, beta, ply):
     best = -MATE - 1
     bestmv = moves[0]
     for i, (mv, caps) in enumerate(moves):
-        b2, w2, k2 = apply(b, w, k, side, mv, caps)
+        fb, tb = 1 << (mv & 31), 1 << (mv >> 5 & 31)
+        if side == 0: b2 = b ^ fb | tb; w2 = w & ~caps
+        else: w2 = w ^ fb | tb; b2 = b & ~caps
+        k2 = k & ~caps
+        if k2 & fb: k2 = k2 & ~fb | tb
+        elif mv & 1024: k2 |= tb
         nq = 0 if caps else quiet + 1
         if i == 0:
             s = -neg(b2, w2, k2, side ^ 1, nq, gply+1, depth-1, -beta, -alpha, ply+1)
