@@ -1,163 +1,21 @@
-import json,os,urllib.request as U,urllib.error as E;URL=os.environ.get("MAKEFUN_ENV_URL","");M=100000
-B2={1<<i:i for i in range(32)};JK=[];JM=[[],[]];SK=[];SM=[[],[]];MP=[0]*32;KP=[0]*32;AH=[[0]*32,[0]*32];MD={}
-RUN=(0,0,3,8,16,28,45);R=[s//4 for s in range(32)];F=[(s%4)*2+s//4%2 for s in range(32)];ST=[-1]*128;JU=[-1]*128
-for s in range(32):
- r,f=R[s],F[s]
- for d,(dr,df) in enumerate(((1,-1),(1,1),(-1,-1),(-1,1))):
-  r1,f1=r+dr,f+df
-  if 0<=r1<8 and 0<=f1<8:
-   ST[s*4+d]=r1*4+(f1>>1);r2,f2=r+2*dr,f+2*df
-   if 0<=r2<8 and 0<=f2<8:JU[s*4+d]=r2*4+(f2>>1)
-JK=[tuple((1<<ST[s*4+d],1<<JU[s*4+d],JU[s*4+d])for d in range(4)if JU[s*4+d]>=0)for s in range(32)]
-JM=[[tuple((1<<ST[s*4+d],1<<JU[s*4+d],JU[s*4+d])for d in range(sd*2,sd*2+2)if JU[s*4+d]>=0)for s in range(32)]for sd in(0,1)]
-SK=[tuple((1<<ST[s*4+d],ST[s*4+d])for d in range(4)if ST[s*4+d]>=0)for s in range(32)]
-SM=[[tuple((1<<ST[s*4+d],s|ST[s*4+d]<<5|(1024 if(ST[s*4+d]>27 if sd==0 else ST[s*4+d]<4)else 0))for d in range(sd*2,sd*2+2)if ST[s*4+d]>=0)for s in range(32)]for sd in(0,1)]
-for s in range(32):
- r,f=R[s],F[s];m=r*(r+1)//2+(4 if 2<=r<=5 and 2<=f<=5 else 0)-(2 if f in(0,7)else 0)
- if r==0:m+=8 if f in(2,6)else 4 if f==4 else 0
- MP[s]=m;KP[s]=4*min(f,7-f)+4*min(r,7-r)-8
- for t in range(32):
-  if R[t]>r and abs(F[t]-f)<=R[t]-r:AH[0][s]|=1<<t
-  if R[t]<r and abs(F[t]-f)<=r-R[t]:AH[1][s]|=1<<t
-def J(start,sq,tab,occ,them,taken,crown,out,man):
- t=taken
- for mb,lb,ls in tab[sq]:
-  if occ&lb or not them&mb:continue
-  t=taken|mb
-  if man and crown&lb:out.append((start|ls<<5|1024,t))
-  else:J(start,ls,tab,occ&~mb,them&~mb,t,crown,out,man)
- if t==taken and taken:out.append((start|sq<<5,taken))
-def G(b,w,k,side):
- us,them=(b,w)if side==0 else(w,b);occ=us|them;crown=(0xF0000000,15)[side];out=[];m=us
- while m:
-  l=m&-m;m^=l;s=B2[l]
-  if k&l:J(s,s,JK,occ&~l,them,0,crown,out,False)
-  else:J(s,s,JM[side],occ&~l,them,0,crown,out,True)
- if out:return out
- m=us
- while m:
-  l=m&-m;m^=l;s=B2[l]
-  if k&l:
-   for tb,to in SK[s]:
-    if not occ&tb:out.append((s|to<<5,0))
-  else:
-   for tb,pm in SM[side][s]:
-    if not occ&tb:out.append((pm,0))
- return out
-def V(b,w,k,side):
- bm,wm,bk,wk=b&~k,w&~k,b&k,w&k;occ=b|w;mat=100*(bm.bit_count()-wm.bit_count())+275*(bk.bit_count()-wk.bit_count())
- sc=mat+int(mat*(24-occ.bit_count())/64)
- def cs(men,kings,foe,fk,sd):
-  s=0;m=men
-  while m:
-   l=m&-m;m^=l;i=B2[l];s+=MP[i if sd==0 else 31-i]+sum(not occ&tb for tb,_ in SM[sd][i])
-   if not AH[sd][i]&foe:s+=RUN[i//4 if sd==0 else 7-i//4]>>(1 if fk else 0)
-  m=kings
-  while m:
-   l=m&-m;m^=l;i=B2[l];s+=KP[i]+2*sum(not occ&tb for tb,_ in SK[i])
-  return s
- sc+=cs(bm,bk,w,wk,0)-cs(wm,wk,b,bk,1)
- return sc if side==0 else -sc
-TT={};KIL=[[0,0]for _ in range(128)];HIS=[0]*2048;nodes=0;budget=0;TM=[0]
-class X(Exception):pass
-def N(b,w,k,side,quiet,gply,depth,alpha,beta,ply):
- global nodes;nodes+=1
- if nodes>budget:raise X
- if quiet>=40:return 0
- moves=G(b,w,k,side)
- if not moves:return -M+ply
- if gply>=400:return 0
- if len(moves)==1:depth+=1
- if ply>=120 or depth<=0 and moves[0][1]==0:return V(b,w,k,side)
- if depth<0:depth=0
- key=b|w<<32|k<<64|side<<96|quiet<<97|min(400-gply,99)<<103;ttmv=None;ent=TT.get(key)
- if ent:
-  ed,flag,es,ttmv=ent
-  if ed>=depth:
-   s=es+ply if es>M-128 else es-ply if es<-M+128 else es
-   if flag==0 or flag==1 and s>=beta or flag==2 and s<=alpha:return s
- k0,k1=KIL[ply];hb=side*1024;scored=[]
- for mv,caps in moves:
-  if(mv,caps)==ttmv:sc=1<<30
-  elif caps:sc=(1<<28)+100*caps.bit_count()+175*(caps&k).bit_count()+(64 if mv&1024 else 0)
-  elif mv&1024:sc=1<<26
-  elif(mv,caps)==k0:sc=(1<<24)+1
-  elif(mv,caps)==k1:sc=1<<24
-  else:sc=HIS[hb+(mv&1023)]
-  scored.append((sc,mv,caps))
- scored.sort(reverse=True);a0=alpha;best=-M-1;bestmv=(scored[0][1],scored[0][2])
- for i,(sc,mv,caps) in enumerate(scored):
-  fb,tb=1<<(mv&31),1<<(mv>>5&31)
-  if side==0:b2=b^fb|tb;w2=w&~caps
-  else:w2=w^fb|tb;b2=b&~caps
-  k2=k&~caps
-  if k2&fb:k2=k2&~fb|tb
-  elif mv&1024:k2|=tb
-  nq=0 if caps else quiet+1
-  if i==0:s=-N(b2,w2,k2,side^1,nq,gply+1,depth-1,-beta,-alpha,ply+1)
-  else:
-   red=(2 if i>=6 else 1)if depth>=3 and i>=2 and not caps and not mv&1024 else 0
-   s=-N(b2,w2,k2,side^1,nq,gply+1,depth-1-red,-alpha-1,-alpha,ply+1)
-   if s>alpha and(red or s<beta):s=-N(b2,w2,k2,side^1,nq,gply+1,depth-1,-beta,-alpha,ply+1)
-  if s>best:best,bestmv=s,(mv,caps)
-  if s>alpha:alpha=s
-  if alpha>=beta:
-   if not caps and not mv&1024:
-    if KIL[ply][0]!=(mv,caps):KIL[ply][1]=KIL[ply][0];KIL[ply][0]=(mv,caps)
-    HIS[hb+(mv&1023)]+=depth*depth+1
-   break
- TT[key]=(depth,2 if best<=a0 else 1 if best>=beta else 0,best-ply if best>M-128 else best+ply if best<-M+128 else best,bestmv)
- return best
-def S(b,w,k,side,quiet,gply,rating=1300):
- global nodes,budget;moves=G(b,w,k,side)
- if not moves:return(0,0)
- if len(moves)==1:return moves[0]
- pieces=(b|w).bit_count()
- budget=int((4000+3000*((rating>999)+(rating>1249)+(rating>1449)+(rating>1749)))*(1+.25*((pieces<13)+(pieces<9))+.4*(pieces<6))*(1.3 if gply<8 else 1)*(1 if TM[0]<700 else .75 if TM[0]<1000 else .55))
- budget=min(budget,40000);scored=[(0,mv)for mv in moves];best=moves[0];nodes=0;prev=0
- for depth in range(1,19+8*(pieces<13)+18*(pieces<9)):
-  lo,hi=(-M-1,M+1)if depth<3 else(prev-40,prev+40)
-  while True:
-   try:
-    alpha=lo;res=[]
-    for _,(mv,caps)in scored:
-     fb,tb=1<<(mv&31),1<<(mv>>5&31)
-     if side==0:b2=b^fb|tb;w2=w&~caps
-     else:w2=w^fb|tb;b2=b&~caps
-     k2=k&~caps
-     if k2&fb:k2=k2&~fb|tb
-     elif mv&1024:k2|=tb
-     s=-N(b2,w2,k2,side^1,0 if caps else quiet+1,gply+1,depth-1,-hi,-alpha,1);res.append((-s,(mv,caps)))
-     if s>alpha:alpha=s
-     if alpha>=hi:break
-   except X:res=None;break
-   if alpha<=lo and lo>-M-1:lo=-M-1;continue
-   if alpha>=hi and hi<M+1:hi=M+1;continue
-   break
-  if res is None:break
-  prev=alpha;res.sort();scored=res;best=res[0][1]
-  if alpha>=M-128:break
-  if nodes>budget:break
- if len(TT)>400000:TT.clear()
- return best
-def C(g):
- TM[0]+=1;p=g["position"].split();s0=p[0]
- b=sum(1<<i for i,c in enumerate(s0)if c in"bB");w=sum(1<<i for i,c in enumerate(s0)if c in"wW");k=sum(1<<i for i,c in enumerate(s0)if c in"BW")
- mv,caps=S(b,w,k,p[1]=="w",int(p[2]),g["plies"],g.get("opponent_rating",1300));frm,to=mv&31,mv>>5&31
- for lm in g["legal_moves"]:
-  sq=[(int(lm[i+1])-1)*4+((ord(lm[i])-97)>>1)for i in range(0,len(lm),2)]
-  if sq[0]==frm and sq[-1]==to and sum(1<<(((R[x]+R[y])//2)*4+((F[x]+F[y])>>2))for x,y in zip(sq,sq[1:])if abs(R[y]-R[x])==2)==caps:return lm
- return g["legal_moves"][0]
-def post(p,d):
- return json.load(U.urlopen(U.Request(URL+p,data=json.dumps(d).encode(),headers={"content-type":"application/json"})))
-if __name__=="__main__":
- while True:
-  g=post("/game",{})
-  if g["status"]=="done":break
-  while g["status"]=="your_move":
-   try:mv=C(g)
-   except Exception:mv=g["legal_moves"][0]
-   try:g=post("/move",{"game":g["game"],"move":mv})
-   except E.HTTPError:
-    g=post("/game",{})
-    if g["status"]=="your_move":g=post("/move",{"game":g["game"],"move":g["legal_moves"][0]})
+import lzma,base64
+exec(lzma.decompress(base64.b85decode(
+b'{Wp48S^xk9=GL@E0stWa8~^|S5YJf5;2T*BE?odLn@VT6Qap3u7A1{kq%B%nSvVN<h6|E8eS1piol8R38CB<cm(VJpgrrEcPeC|c<a%F6U3RS8a^Xwic0>JuhknY~({jGH2oJ@rH}e7TX;(-B_KjGmXmy4(sgz+OBF5ayB$3&lRLi53)r~p)@1}maPoRyUoh>30z^pzZ'
+b'2)9Aqwy6l!KA$L{s6S+*TyUAVkxtNV8a}V|8HlmsfmL64rec4wv}yXA5@Ifce!T^+W(FlSC%y={>m*Bf*{a{W3_MrwQ97fY+%7Y7<6f;Kiqj#bE523(c^hE|v^SV{ndgPP9A;T1O)$OeRO|<du0sflBkkHldTKkiIfRkWz*crtH?+Be*j+&m1o-AmYJXSnP7nWVpkSUl'
+b'V=keTzrgd)$fkgorxe<drl$6#VtoQt(WeH7K*m5kaXnB%NC1cveHFK_5^H6)9KD2>qB<$y1a40|93`2g&Kuyg!7!yG1h+56hk;p~V3mSRxlmddMe0$4I-ABzdioCTcAl`Gnw-cQNL+e9vY@Mur1{#NKcFTO2+=%`F*D7)>xUsftTt3Q^3Njhxs~nfQ@sh*1gRD9v-N9J'
+b'h<cl?b=ViEsuL$n>52rIA$`kUnESmGtsX~n>Qy{Niea!r^*|-*gwfaa7ke;kw5H0exH+$&Ggiu|aGpa7Q9Dz3%@aq9%fG>*%={aEpODz?2S^X(LrBJAZ>~hiMkWcfX}g&K^o6W#HMj?-!???F80dSXn%C_ao7l&?Ik)3gdkY1lD9Mv3ypAVW`Z~{o?(JsdEQPjwki5X&'
+b'_wV#C<C3twOvqXwflP)knLAF>IW%tQCc2643gG>V3np#PN6ww)eFPk|YNEENZ&3$p10j`}Gj!9+E9S9>YE;VdDc1UBSIr;eB(#vlCyOO(i>)*B@#r61ZfK!Hi)|&)LeS+qZcnh!o+7El%kBOAnAU80!ab+h&9|OG4py*1@>dH6zZal^dqu*}HX?Exg<2dWx0_*+NzInE'
+b'V0VdkC;F33^c_($_u3afx@AKwt3We=S~w@01+>nk-;t$njS+!`2T4qGOI^Z#-CDsEU-ogC04Cw%T;2r&OmB*1KM|s&-a&WGXWazh(?I^51bnSlL3GM>LI&|8F}-}kphfGoPMie=kX7S%>h2jV?s`_aa%aSke?6q4vFho=k2g&+`wLJ!d-$R9<%&iAw4ES`boi)=+)~BN'
+b'M-Y4V4V!${N8yNE7|57noBme7ANlY6pvdO=hRa`MU8$KhB|Oba{34s@;`ct_dFq&C|2Rh^tS8Z-Js`B??s8o1T`qv@E-Mz5bCZ6i)Sk0uMhEpf4Di)2PoA>xDwk?;Cf<Iln|x4*_uEjS;HzT4)LQ#_$hmv$PK-A16NbOiW#tw+rwxA8{U#|_dvdK8?6)Ii_~}@&-${&9'
+b'Xl81@gYSHi`q9cGH^euPhF66k73?H_RUo{z8hU~^lq4W$oVi*_qU8`HfC0A+xO|2T6QB^koXsADI18>fGLDjmV8e%`rpciML_nl=uDe!qjERb^`mab6s8(aw$~0LLwkp)=FK_&_7B#V1_9$?X6#)PgpLx!#0fr)(s|^R6?2_d8CNxx?-UNOr_=B{-b&~zOl{Dz!_h>W0'
+b'C!B3KD<doj0MlhKg-7H0Dse)2b2Topa8s(W!&nwG%k?w;`?R>7a|oz?sI0^Oz{r8axRdp1O1e0EBDoT}G%!oTLMYNv_4{>2>L}h&9}Wmrk3@)5K6F4J3IEq)@gct@{1a+W?bzLolsrSR&VG%>OR|<TQWPk#<T~-ztPH^$OOQNd^@*JRiSi%>7hu`FK~tIao0e}i<RF3W'
+b')fBhgL^{{cseH)B!|5PPp5$;#Fr;xvGrxix+(Y-mN=qZR5xMhzCh8t#BPlP~lmt@{enPDwoSJEk<+MO51X~f-N%O@x+!G1Uiy`LR;HM<-IYaDLDdp4O$?7n0>{<<NPjnBK{#-u;?`Yv1F^Nf;UUgp1_}s?N4{l%VD#R8Kd|s}D_|A*g$F!kI%8ESNAitN4Kvty4GG@uN'
+b'O@|I;JaxC#A%xiBEvcBoRtaCv)41}d{^Z(;U^#nhqh8jPuVoe!VN6uq@8k!Mi1%C>?=3&7>bdCn-vI&trDn}8$zB9L->h7_r3vkJQ~{qzbHdx4En7CqWhNfu(io|zK^*L!&C67m2@7Ztz_Hh0N)~}FXcw=hoEz`n*^8RGd(73Sz8JGiZcfvDMUXOLAF`pAP!zgNp&Y>i'
+b'=z*2GttA)Wgn9ax%mABdA*1r<ziPbQ<PhloX=l<3&8FZ`)#!h>pPRFxkC&BgHhd^|uZxHTx_4jbhS?E7Fg4{jRHSSpl>3R#4c&qKORdz<c7;C1Si~-Y!y2OCLl%IRZQX6+Me>{QzXr<yomn6v4x?|XHR+or%bO4cVI9y<n1XL?#h5dkbW6v9)B;HUL*W*>u9Irpq+^<E'
+b'bZ(Gw)kSZ~k`0s^5U<Tj1cQ1%p-@hPZMH$_H8xpd$PK+33DKlz@CagX8d_tk`eZPirz&1W>0EikXKXd@n1lQaa1RQ_(Vii!Koq4d^VV6}f1)p)4TEU+!SkG3pU=EncD*CFe?Ed0R2aO>-+*IpB{osFc*JF0&c)IzHIAblOG6ZnkQS3G#=B9YILC<tXBtw_=i_f_A+W>H'
+b'3ePh`TOb2#=dTSjiPPyH8W)&-lTB|mS41sXI&Bb}I~%V+%jE%JiiqAN22H6eY`RA=3I^QyWVl)Ut`<)iFmQ$W$^&+wPS+O?XpOVJ%Jpw8j2yvAnlai9VXu4KBVJJays^-z=abkX#-9hc?QrBq$>ve{HEKO-Fc`4Odbz5{9>?j>4Br*Zqr=b(p7HuhY-9QMJ^V_{Bzt*U'
+b'K*(rrf-nY}_7Z?eV3A&>h!tNQ)q{$uPOyJgpH^Q63I9G5{gN+$tGRbKgR~tnnA$P4Q6NK7o0c{j1XJrs(B|By8_k}!DKFZs3JMgN4{GK0*ecAaO7i$`{MTTHmZ8t5K0D${9)^%+3`Hn$SumjSrh7jw*VP$-Px{gEU-80U^*w~+wF*5o!*p$WN32EQ?lzJ}k6syMAuprc'
+b'y*@TAc<3yzXuIHI+x8>XjEs|6ze2Qw&#E`O@K!xh99uq$`HW+#HvZ2h;($o|@tU)rChf)3XS{*$A7N8Y!hpFs2~`8{e<t^K{7>aKIGluzh%Rb%2+hEn7QajNg6{#X*F?O^q&y}93iGX-s(>F+D*fqy!YCA<!pr|cT00OQ8LYT?C&JExjTlB4oLxsS(jo%Hfs$i?A!aip'
+b'CQxM$0{)XirX#fsVN&6xYWp6c8#W7NCla3YvoUE`0*Fy}t=V8}31aP6{ST5Lfb-akh!&#h(}G0hlVzNVY{zyz@N*H5nNA~JzT&2S^C0rJ)H9IrPEj8HJYn}AEWcT64e5jFyxCB<H07$Z^4InY$gCDdI7^OD%jh~H9Z#WUsbr?F_Co>1Pxv)g(0%Ca2dL?LU46pLFmynv'
+b'3cMs>rhe>Oc2efmgc~GBQK0}oBn`Y#|K(jLL<JO%QZWX;{z+A*gFS>Gk4A!dj$1Oi^k}NQl0;ye%p|*20FAD^a@8H!b-RAGgkhz!Y&pki;Qx3%6}Rx^bD*pGeW50MrymZSU^+&nrOA`x6PYes;wqhY9H|Ov+e5rWhQOMB&Hp^CSQhv&M*<X)cNE1rE;nO*X_FXx=Z9wm'
+b'N?H4S+`F#4d9>rd00000zsuKExzZL100GJt+BN_H@=J;JvBYQl0ssI200dcD')))
