@@ -52,14 +52,3 @@ for s in range(32):
 
 MP2 = [MP, [MP[31 - i] for i in range(32)]]
 RUN2 = [[RUN[i // 4] for i in range(32)], [RUN[7 - i // 4] for i in range(32)]]
-
-def _ct(vals):
-    return [[sum(vals[8*j+t] for t in range(8) if byte >> t & 1) for byte in range(256)] for j in range(4)]
-
-TBMP = _ct(MP)
-TWMP = _ct(MP2[1])
-TKP = _ct(KP)
-TBR = _ct(RUN2[0])
-TBRh = _ct([v >> 1 for v in RUN2[0]])
-TWR = _ct(RUN2[1])
-TWRh = _ct([v >> 1 for v in RUN2[1]])
